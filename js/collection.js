@@ -4,6 +4,7 @@ import { loadNikkeList, loadCubeNames, cubeName, portraitUrl, loadRoleData, load
 import { loadRosters, saveRoster, db } from "./store.js";
 import { doc, getDoc, getDocs, setDoc, collection } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { fetchAccount, checkWorker, getAccessKey, setAccessKey, rememberCookieCheck } from "./sync.js";
+import { closeDialogSafely } from "./dialog-guard.js";
 import { loadReleaseDates, loadBanners } from "./gacha-data.js";
 
 // 출시일: 출시일 목록 파일 + 가챠 기록의 (복각이 아닌) 배너 시작일 중 가장 이른 날짜
@@ -363,10 +364,11 @@ export async function initCollection() {
     $("#settings-btn").addEventListener("click", openSettings);
     $("#key-test").addEventListener("click", testKey);
     // 바깥(어두운 배경)을 누르거나 ✕를 누를 때만 닫힘 — 창 안쪽 여백을 눌러도 입력이 날아가지 않게
+    // 입력하던 내용이 있으면 바로 닫지 않고 물어봄 (main.js의 closeDialogSafely)
     document.querySelectorAll("dialog").forEach((d) => d.addEventListener("click", (e) => {
         const r = d.getBoundingClientRect();
         const outside = e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
-        if (outside || e.target.closest("[data-close]")) d.close();
+        if (outside || e.target.closest("[data-close]")) closeDialogSafely(d);
     }));
 
     render();
