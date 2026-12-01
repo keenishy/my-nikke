@@ -1,6 +1,6 @@
 import { ACCOUNTS } from "./config.js";
 import {
-    BOSSES, CORPS, ROLES, PATCH_DATE, OFFICIAL, emptyResult, expectedOf, actualOf, excludedFromDist,
+    BOSSES, CORPS, ROLES, PATCH_DATE, OFFICIAL, emptyResult, expectedOf, actualOf, luckActualOf, excludedFromDist,
     loadDays, saveDay, buildLegacyDays, importLegacyDays, LEGACY_URL_KEY, runCountFor, gameDate, emptyRun,
 } from "./intercept-data.js";
 
@@ -36,16 +36,17 @@ const gearBadge = (c, r) => (c ? `<span class="gear ${CORP_CLS[c] || ""} ${ROLE_
 // 목록 맨 위 "N월 합계" 한 줄: 계정별 일반 모듈 합계, 풀버 모듈 합계(+), 운빨
 function monthRow(list) {
     const cells = ACCOUNTS.map((a) => {
-        let mod = 0, fmod = 0, exp = 0, has = false;
+        let mod = 0, fmod = 0, exp = 0, act = 0, has = false;
         for (const d of list) {
             const x = d.results?.[a];
             if (!x || excludedFromDist(x)) continue;
             has = true;
             exp += expectedOf(x, d.date);
+            act += luckActualOf(x, d.date);
             for (const r of x.runs) if (!r.skip) { mod += r.mod; if (x.fb) fmod += r.fmod; }
         }
         if (!has) return `<td class="dim">-</td>`;
-        const luck = exp ? ((mod + fmod) / exp) * 100 : 0;
+        const luck = exp ? (act / exp) * 100 : 0;
         return `<td class="ic-cell"><div class="ic-cell-top"><span class="ic-sum"><b class="ic-total">${mod + fmod}</b><span class="${luck >= 100 ? "good" : "bad"} ic-luck">${luck.toFixed(1)}%</span></span>
             <span class="ic-lines"><span class="ic-line">일반 ${mod}</span>${fmod ? `<span class="ic-line fmods">풀버 +${fmod}</span>` : ""}</span></div></td>`;
     }).join("");
@@ -73,7 +74,7 @@ function renderList() {
                     const fmods = x.fb ? x.runs.map((r) => (r.skip ? "×" : r.fmod)).join("·") : "";
                     const gearList = x.runs.flatMap((r) => (r.skip ? [] : [[r.c, r.r], ...(x.fb ? [[r.fc, r.fr]] : [])])).filter(([c]) => c);
                     const odd = x.runs.some((r) => r.stage !== 9) ? ` <span class="muted">${x.runs.map((r) => r.stage).join("/")}단계</span>` : "";
-                    const total = actualOf(x), good = total >= expectedOf(x, d.date);
+                    const total = actualOf(x), good = luckActualOf(x, d.date) >= expectedOf(x, d.date);
                     const tip = [`일반 ${mods}`, fmods && `풀버 +${fmods}`, gearList.length && `장비 ${gearList.map(([c, r]) => gearName(c, r)).join(", ")}`, x.memo && `메모 ${x.memo}`].filter(Boolean).join("\n");
                     return `<td class="ic-cell" title="${esc(tip)}">
                         <div class="ic-cell-top">${x.boss ? `<span class="ic-boss${x.boss === USUAL_BOSS ? "" : " other"}">${esc(bossName(x.boss))}</span>` : ""}<b class="ic-total ${good ? "good" : ""}">${total}</b><span class="ic-lines"><span class="ic-line">${mods}${odd}</span>${fmods ? `<span class="ic-line fmods">+${fmods}</span>` : ""}</span>${memo}</div>
@@ -102,7 +103,7 @@ function luckRow(label, pairs) {
     let exp = 0, act = 0, runs = 0;
     for (const { date, x } of pairs) {
         if (excludedFromDist(x)) continue; // 기존 사이트와 같이 미참여·"안했/못함/까먹" 메모 날은 제외
-        exp += expectedOf(x, date); act += actualOf(x); runs += x.runs.filter((r) => !r.skip).length;
+        exp += expectedOf(x, date); act += luckActualOf(x, date); runs += x.runs.filter((r) => !r.skip && r.stage >= 6).length;
     }
     const luck = exp ? (act / exp) * 100 : 0;
     return `<tr><td class="sticky"><b>${esc(label)}</b></td><td>${runs}</td><td>${exp.toFixed(1)}</td><td>${act}</td>
@@ -227,7 +228,7 @@ const modButtons = (cls, v) => `<div class="mods-pick ${cls}">${[0, 1, 2, 3].map
 
 function runHtml(r, i) {
     return `<div class="ic-run" data-i="${i}">
-        <div class="ic-run-head"><span>${i + 1}회</span><select class="stage">${opt([9, 8, 7, 6], r.stage)}</select><label><input type="checkbox" class="rskip" ${r.skip ? "checked" : ""}>스킵</label></div>
+        <div class="ic-run-head"><span>${i + 1}회</span><select class="stage">${opt([9, 8, 7, 6, 5, 4, 3, 2, 1], r.stage)}</select><label><input type="checkbox" class="rskip" ${r.skip ? "checked" : ""}>스킵</label></div>
         ${modButtons("mod", r.mod)}${gearSelect("gear", r.c, r.r)}
         <div class="fb-only">${modButtons("fmod", r.fmod)}${gearSelect("fgear", r.fc, r.fr)}</div>
     </div>`;

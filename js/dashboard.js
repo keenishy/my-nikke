@@ -1,6 +1,6 @@
 import { ACCOUNTS } from "./config.js";
 import { loadNikkeList, portraitUrl } from "./meta.js";
-import { loadDays, gameDate, runCountFor, expectedOf, actualOf, excludedFromDist } from "./intercept-data.js";
+import { loadDays, gameDate, runCountFor, expectedOf, actualOf, luckActualOf, excludedFromDist } from "./intercept-data.js";
 import { loadRaids, best, fmtScore, isPctFinal } from "./raid-data.js";
 import { loadBanners, accountSummary, isActiveDaily } from "./gacha-data.js";
 import { openTodayEntry } from "./intercept.js";
@@ -35,10 +35,10 @@ function interceptMonthCard(days) {
     const month = gameDate().slice(0, 7);
     const list = days.filter((d) => d.date.startsWith(month));
     const rows = ACCOUNTS.map((a) => {
-        let exp = 0, act = 0;
-        for (const d of list) { const x = d.results?.[a]; if (x && !excludedFromDist(x)) { exp += expectedOf(x, d.date); act += actualOf(x); } }
+        let exp = 0, act = 0, total = 0;
+        for (const d of list) { const x = d.results?.[a]; if (x && !excludedFromDist(x)) { exp += expectedOf(x, d.date); act += luckActualOf(x, d.date); total += actualOf(x); } }
         const luck = exp ? (act / exp) * 100 : null;
-        return `<tr><td>${esc(a)}</td><td>${act}개</td><td>${luck == null ? "-" : `<b class="${luck >= 100 ? "good" : "bad"}">${luck.toFixed(1)}%</b>`}</td>
+        return `<tr><td>${esc(a)}</td><td>${total}개</td><td>${luck == null ? "-" : `<b class="${luck >= 100 ? "good" : "bad"}">${luck.toFixed(1)}%</b>`}</td>
             <td class="barcell"><div class="bar ${luck >= 100 ? "good" : "bad"}" style="width:${Math.min(luck || 0, 150) / 1.5}%"></div></td></tr>`;
     }).join("");
     return card(`이번 달 특특요 운빨 <small class="muted">${month.replace("-", "년 ")}월 · ${list.length}일</small>`, `<table class="dash-table"><tbody>${rows}</tbody></table>`);

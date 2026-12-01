@@ -31,16 +31,24 @@ export function gameDate(now = Date.now()) {
 }
 
 // 기존 사이트와 같은 기댓값: 단계별 상자 확률 × 1.309037, 풀버데이는 2배
+// 1~5단계는 확률을 몰라서 null → 운빨 계산(기댓값·실제 개수 모두)에서 그 회차를 뺌. 6단계는 예전 사이트처럼 0.5
 function boxRate(stage, date) {
     const post = date >= PATCH_DATE;
     if (stage === 9) return post ? 0.69 : 0.58;
     if (stage === 8) return post ? 0.67 : 0.58;
     if (stage === 7) return post ? 0.65 : 0.58;
-    return 0.5;
+    if (stage === 6) return 0.5;
+    return null;
 }
+const luckRun = (run, date) => !run.skip && boxRate(run.stage, date) != null;
 export function expectedOf(res, date) {
     if (!res || res.skip) return 0;
-    return res.runs.reduce((sum, run) => run.skip ? sum : sum + boxRate(run.stage, date) * 1.309037 * (res.fb ? 2 : 1), 0);
+    return res.runs.reduce((sum, run) => luckRun(run, date) ? sum + boxRate(run.stage, date) * 1.309037 * (res.fb ? 2 : 1) : sum, 0);
+}
+// 운빨용 실제 개수: 확률을 아는 단계(6~9) 회차만
+export function luckActualOf(res, date) {
+    if (!res || res.skip) return 0;
+    return res.runs.reduce((sum, run) => luckRun(run, date) ? sum + run.mod + (res.fb ? run.fmod : 0) : sum, 0);
 }
 export function actualOf(res) {
     if (!res || res.skip) return 0;
