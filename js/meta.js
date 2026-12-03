@@ -134,8 +134,9 @@ export const OPTION_SHORT = {
     StatChargeTime: "차속", StatChargeDamage: "차뎀", StatAccuracyCircle: "명중", StatDef: "방",
 };
 
+// 블라블라 CDN은 1시간 캐시라 패치 당일 예전 목록이 남을 수 있음 → 매번 바뀌었는지 확인(안 바뀌었으면 304로 금방 끝남)
 async function getJson(path) {
-    const res = await fetch(cdnUrl(path));
+    const res = await fetch(cdnUrl(path), { cache: "no-cache" });
     if (!res.ok) throw new Error(`${path} 불러오기 실패 (${res.status})`);
     return res.json();
 }

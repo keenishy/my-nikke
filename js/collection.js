@@ -54,7 +54,22 @@ const saveUi = () => {
 function indexRosters() {
     state.byAcc = {};
     for (const [acc, r] of Object.entries(state.rosters)) state.byAcc[acc] = new Map(r.nikkes.map((n) => [n.c, n]));
+    addUnknownNikkes();
 }
+
+// 계정에는 있는데 블라블라 니케 목록에 아직 없는 니케(패치 직후)도 도감에서 빠지지 않게 임시 항목으로 넣어 둠
+// 이름·사진은 블라블라 목록이 갱신되면(새로고침) 자동으로 채워짐
+function addUnknownNikkes() {
+    if (!state.meta) return;
+    for (const r of Object.values(state.rosters)) for (const n of r.nikkes) {
+        if (state.meta.has(n.c)) continue;
+        const s = String(n.c);
+        state.meta.set(n.c, { code: n.c, name: `새 니케 #${n.c}`, rare: s[0] === "5" ? "SSR" : s[0] === "3" ? "SR" : "R",
+            resource: null, order: 99999, release: "9999", releaseAuto: "", unknown: true });
+    }
+}
+// 사진이 없는 임시 항목은 빈 칸으로
+const face = (m) => (m.resource == null ? `<span class="nk-ph">?</span>` : `<img loading="lazy" src="${portraitUrl(m.resource)}" alt="">`);
 
 // ---------- 표시 형식 ----------
 function limitBadge(rec, rare) {
@@ -129,7 +144,7 @@ function renderMatrix() {
     $("#view").innerHTML = `<div class="table-wrap"><table class="matrix">
         <thead><tr><th class="sticky">니케</th>${accs.map((a) => `<th>${esc(a)}</th>`).join("")}</tr></thead>
         <tbody>${list.map((m) => `<tr data-code="${m.code}">
-            <td class="sticky"><div class="nk"><img loading="lazy" src="${portraitUrl(m.resource)}" alt=""><div><b>${esc(m.name)}</b>${nikkeTags(m)}</div></div></td>
+            <td class="sticky"><div class="nk">${face(m)}<div><b>${esc(m.name)}</b>${nikkeTags(m)}</div></div></td>
             ${accs.map((a) => { const r = state.byAcc[a]?.get(m.code); return `<td class="${r ? "" : "dim"}">${limitBadge(r, m.rare)}<div class="sk">${skills(r)}</div></td>`; }).join("")}
         </tr>`).join("")}</tbody></table></div>`;
 }
@@ -152,7 +167,7 @@ function renderAccountView() {
         const fav = favoriteInfo(r.fav);
         const parts = r.eq.map(([tier, lv]) => (tier ? `<span class="${tier < 10 ? "t9" : ""}" title="T${tier}">${lv}</span>` : `<span class="t9">-</span>`)).join("");
         return `<div class="ncard" data-code="${m.code}">
-            <div class="nc-head"><img loading="lazy" src="${portraitUrl(m.resource)}" alt="">
+            <div class="nc-head">${face(m)}
                 <div class="grow"><b class="nc-name">${esc(m.name)}</b>
                     <div class="nc-icons">${nikkeIcons(m)}<span class="heart" title="호감도">♥ ${r.a}</span></div></div>
                 ${limitBadge(r, m.rare)}</div>
@@ -262,7 +277,7 @@ async function openDetail(code, compareAll = false) {
     ]);
     const english = englishMap.get(code) || "";
     $("#detail-body").innerHTML = `
-        <div class="dhead"><img src="${portraitUrl(m.resource)}" alt=""><div class="grow"><h2>${esc(m.name)}</h2>${nikkeTags(m)}</div>
+        <div class="dhead">${face(m)}<div class="grow"><h2>${esc(m.name)}</h2>${nikkeTags(m)}</div>
             ${state.view === "account" ? `<button class="btn" data-compare="${single ? 1 : 0}" data-code="${code}">${single ? "7계정 전체 비교" : `${esc(state.focus)}만 보기`}</button>` : ""}</div>
         ${infoCard(m, role, english, note, state.editingInfo)}
         ${rows.map(({ a, r, opts }) => !r ? `<div class="drow dim"><div class="dacc">${esc(a)}</div><div class="muted">미보유</div></div>` : `
