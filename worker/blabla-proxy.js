@@ -18,7 +18,7 @@
 
 const API = "https://api.blablalink.com/api/";
 const AREA = 83; // 한국 서버
-const VERSION = "2026-11-23"; // 허브에서 배포된 코드가 최신인지 확인용
+const VERSION = "2026-12-06"; // 허브에서 배포된 코드가 최신인지 확인용
 const COMMON = { game_id: "29080", area_id: "global", source: "pc_web", intl_game_id: "29080", language: "ko", env: "prod" };
 
 const cors = {
@@ -81,7 +81,13 @@ export default {
         if (k === "BLA_COOKIE" || typeof v !== "string" || !v.includes("game_token=")) continue;
         extra[k] = codeOf(await calm(env, "game/proxy/Game/GetSavedRoleInfo", {}, v)) === 0 ? "ok" : "만료 또는 잘못됨";
       }
-      return reply({ version: VERSION, accounts: Object.keys(accounts), cookie: codeOf(me) === 0 ? "ok" : "만료 또는 잘못됨", union_cookies: extra });
+      // 쿠키 안의 game_expire_time(초) = 블라블라 로그인 토큰의 만료 시각. 값만 돌려주고 쿠키 자체는 내보내지 않음
+      const expires = {};
+      for (const [k, v] of Object.entries(env)) {
+        const m = typeof v === "string" && v.includes("game_token=") && v.match(/(?:^|;\s*)game_expire_time=(\d+)/);
+        if (m) expires[k] = Number(m[1]);
+      }
+      return reply({ version: VERSION, accounts: Object.keys(accounts), cookie: codeOf(me) === 0 ? "ok" : "만료 또는 잘못됨", union_cookies: extra, expires });
     }
 
     if (url.pathname === "/sync") {

@@ -3,7 +3,7 @@ import { loadNikkeList, loadCubeNames, cubeName, portraitUrl, loadRoleData, load
     nikkeIcons, rareClass, optionBadge, favoriteInfo, OPTION_BADGE, RECYCLE, RECYCLE_BY_CLASS, RECYCLE_BY_CORP } from "./meta.js";
 import { loadRosters, saveRoster, db } from "./store.js";
 import { doc, getDoc, getDocs, setDoc, collection } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
-import { fetchAccount, checkWorker, getAccessKey, setAccessKey, rememberCookieCheck } from "./sync.js";
+import { fetchAccount, checkWorker, getAccessKey, setAccessKey, rememberCookieCheck, expiryText } from "./sync.js";
 import { closeDialogSafely } from "./dialog-guard.js";
 import { loadReleaseDates, loadBanners } from "./gacha-data.js";
 
@@ -333,8 +333,9 @@ async function testKey() {
     try {
         const r = await checkWorker();
         rememberCookieCheck(r);
-        const extra = Object.entries(r.union_cookies || {}).map(([k, v]) => `${k} ${v}`).join(" · ");
-        $("#key-status").textContent = (r.cookie === "ok" ? `연결 정상 · 블라블라 쿠키 정상 · 계정 ${r.accounts.length}개` : `연결은 됐지만 블라블라 쿠키가 ${r.cookie}입니다. Cloudflare의 BLA_COOKIE를 새로 넣어 주세요.`) + (extra ? ` · 유니온 쿠키: ${extra}` : "");
+        const until = (k) => (r.expires?.[k] ? ` (만료 ${expiryText(r.expires[k])})` : "");
+        const extra = Object.entries(r.union_cookies || {}).map(([k, v]) => `${k} ${v}${until(k)}`).join(" · ");
+        $("#key-status").textContent = (r.cookie === "ok" ? `연결 정상 · 블라블라 쿠키 정상${until("BLA_COOKIE")} · 계정 ${r.accounts.length}개` : `연결은 됐지만 블라블라 쿠키가 ${r.cookie}입니다. Cloudflare의 BLA_COOKIE를 새로 넣어 주세요.`) + (extra ? ` · 유니온 쿠키: ${extra}` : "");
     } catch (e) { $("#key-status").textContent = `실패: ${e.message}`; }
 }
 

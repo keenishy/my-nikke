@@ -18,9 +18,15 @@ export const checkWorker = () => callWorker("/");
 // 쿠키 확인 결과를 기억 (홈 경고가 1시간 동안 이 값을 씀). 연동 설정 창에서 확인해도 홈에 바로 반영
 export const COOKIE_CHECK_KEY = "hub_cookie_check";
 export function rememberCookieCheck(r) {
-    const saved = { at: Date.now(), cookies: { BLA_COOKIE: r.cookie, ...(r.union_cookies || {}) } };
+    const saved = { at: Date.now(), cookies: { BLA_COOKIE: r.cookie, ...(r.union_cookies || {}) }, expires: r.expires || {} };
     localStorage.setItem(COOKIE_CHECK_KEY, JSON.stringify(saved));
     return saved;
+}
+// 쿠키에 적힌 로그인 만료 시각(초) → "12월 20일 (D-14)"
+export function expiryText(sec) {
+    if (!sec) return "";
+    const d = new Date(sec * 1000), days = Math.ceil((d - Date.now()) / 86400000);
+    return `${d.getMonth() + 1}월 ${d.getDate()}일${days >= 0 ? ` (D-${days})` : " (지남)"}`;
 }
 export const fetchUnions = () => callWorker("/unions");
 export const fetchUnionMembers = (guild) => callWorker("/union-members", { guild });

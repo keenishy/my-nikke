@@ -4,7 +4,7 @@ import { loadDays, gameDate, runCountFor, expectedOf, actualOf, luckActualOf, ex
 import { loadRaids, best, fmtScore, isPctFinal } from "./raid-data.js";
 import { loadBanners, accountSummary, isActiveDaily } from "./gacha-data.js";
 import { openTodayEntry } from "./intercept.js";
-import { checkWorker, getAccessKey, fetchDaily, COOKIE_CHECK_KEY, rememberCookieCheck } from "./sync.js";
+import { checkWorker, getAccessKey, fetchDaily, COOKIE_CHECK_KEY, rememberCookieCheck, expiryText } from "./sync.js";
 import { downloadBackup, readBackup, restoreBackup } from "./backup.js";
 import { achievementsCardHtml, wireAchievements } from "./achievements.js";
 
@@ -163,11 +163,22 @@ async function cookieWarning() {
             saved = rememberCookieCheck(await checkWorker());
         } catch (e) { return `<p class="warn">블라블라 연결을 확인하지 못했습니다: ${esc(e.message)}</p>`; }
     }
+    const exp = saved.expires || {};
     const bad = Object.entries(saved.cookies).filter(([, v]) => v !== "ok");
-    if (!bad.length) return "";
-    return `<p class="warn">블라블라 쿠키가 만료됐습니다: <b>${bad.map(([k]) => esc(COOKIE_LABEL[k] || k)).join(", ")}</b><br>
+    const btns = `<button class="btn small" id="cookie-recheck">지금 다시 확인</button> <button class="btn small" id="cookie-howto">갱신 방법 보기</button>`;
+    if (!bad.length) {
+        // 아직 살아 있어도 쿠키에 적힌 만료일이 3일 안이면 미리 알려 줌
+        const soon = Object.entries(exp).filter(([, t]) => t * 1000 - Date.now() < 3 * 86400000);
+        if (!soon.length) return "";
+        return `<p class="warn">블라블라 쿠키가 곧 만료됩니다: <b>${soon.map(([k, t]) => `${esc(COOKIE_LABEL[k] || k)} ${expiryText(t)}`).join(", ")}</b><br>
+            만료 전에 블라블라에 다시 로그인해서 cookie를 새로 넣어 두면 끊기지 않습니다. ${btns}</p>`;
+    }
+    // 만료일 전에 끊겼다면 = 다른 곳에서 다시 로그인·로그아웃해서 토큰이 바뀐 것
+    const early = bad.filter(([k]) => exp[k] && exp[k] * 1000 > Date.now());
+    return `<p class="warn">블라블라 쿠키가 만료됐습니다: <b>${bad.map(([k]) => esc(COOKIE_LABEL[k] || k) + (exp[k] ? ` <small>(쿠키 만료일 ${expiryText(exp[k])})</small>` : "")).join(", ")}</b><br>
+        ${early.length ? `만료일 전에 끊겼어요 → 그 계정으로 블라블라에서 로그아웃했거나 다른 브라우저·기기에서 다시 로그인해서 예전 토큰이 무효가 된 경우입니다.<br>` : ""}
         그 계정으로 블라블라에 다시 로그인해서 cookie를 복사한 뒤, Cloudflare Worker의 같은 이름 비밀값에 새로 넣어 주세요. (확인 ${new Date(saved.at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })})
-        <button class="btn small" id="cookie-recheck">지금 다시 확인</button> <button class="btn small" id="cookie-howto">갱신 방법 보기</button></p>`;
+        ${btns}</p>`;
 }
 
 export async function renderDashboard() {
