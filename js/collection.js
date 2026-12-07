@@ -5,6 +5,7 @@ import { loadRosters, saveRoster, db } from "./store.js";
 import { doc, getDoc, getDocs, setDoc, collection } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { fetchAccount, checkWorker, getAccessKey, setAccessKey, rememberCookieCheck, expiryText } from "./sync.js";
 import { closeDialogSafely } from "./dialog-guard.js";
+import { loginHelpHtml, wireLoginHelp } from "./login-help.js";
 import { loadReleaseDates, loadBanners } from "./gacha-data.js";
 
 // 출시일: 출시일 목록 파일 + 가챠 기록의 (복각이 아닌) 배너 시작일 중 가장 이른 날짜
@@ -341,6 +342,9 @@ async function testKey() {
 
 // ---------- 시작 ----------
 export async function initCollection() {
+    // BLA_COOKIE(케니) 로그인 갱신 방법을 도구 줄 아래에 접어 둠
+    if (!document.getElementById("login-help-collection")) $("#cloud-warn").insertAdjacentHTML("afterend", loginHelpHtml("collection"));
+    wireLoginHelp();
     $("#view").innerHTML = `<p class="empty">니케 정보를 불러오는 중…</p>`;
     const [meta, { rosters, cloudOk }] = await Promise.all([loadNikkeList(), loadRosters()]);
     await loadReleaseMap(meta);

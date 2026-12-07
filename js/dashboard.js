@@ -153,7 +153,7 @@ async function refreshShifty(view) {
 function wireShifty(view) { $("#daily-refresh")?.addEventListener("click", () => refreshShifty(view)); }
 
 // 블라블라 쿠키 상태: 홈을 열 때마다 확인하면 Worker·블라블라 요청이 늘어나므로 1시간에 한 번만 확인
-const COOKIE_LABEL = { BLA_COOKIE: "기본 쿠키 (케니 · 도감·LOVEABLE)" };
+const COOKIE_LABEL = { BLA_COOKIE: "BLA_COOKIE (케니 · 도감·오늘 할 일·LOVEABLE)" };
 async function cookieWarning() {
     if (!getAccessKey()) return "";
     let saved = null;
@@ -164,25 +164,35 @@ async function cookieWarning() {
             saved = rememberCookieCheck(await checkWorker());
         } catch (e) { return `<p class="warn">블라블라 연결을 확인하지 못했습니다: ${esc(e.message)}</p>`; }
     }
-    const exp = saved.expires || {};
+    const exp = saved.expires || {}, diag = saved.diag || {};
     const bad = Object.entries(saved.cookies).filter(([, v]) => v !== "ok");
-    const btns = `<button class="btn small" id="cookie-recheck">지금 다시 확인</button> <button class="btn small" id="cookie-howto">갱신 방법 보기</button>`;
+    const soonKeys = Object.entries(exp).filter(([, t]) => t * 1000 - Date.now() < 3 * 86400000).map(([k]) => k);
+    // 갱신 방법: BLA_COOKIE 문제면 도감 탭 안내, 유니온용이면 유니온 레이드 탭 안내
+    const guide = [...bad.map(([k]) => k), ...soonKeys].includes("BLA_COOKIE") ? "collection" : "union";
+    const btns = `<button class="btn small" id="cookie-recheck">지금 다시 확인</button> <button class="btn small" id="cookie-howto" data-guide="${guide}">갱신 방법 보기</button>`;
+    // 왜 다시 로그인하지 못했는지 (Worker가 알려 준 형식·로그인 결과로 판단)
+    const why = (k) => {
+        const d = diag[k];
+        if (!d) return "";
+        if (d.kind === "cookie") return "예전 방식 cookie라서 세션이 끊긴 뒤 다시 로그인하지 못했어요. 「갱신 방법 보기」의 <b>새 방법(로그인 정보 복사)</b>으로 넣으면 앞으로는 끊겨도 자동으로 이어집니다.";
+        const m = d.login && d.login.code !== 0 ? esc(d.login.msg || `코드 ${d.login.code}`) : "";
+        const when = exp[k] && exp[k] * 1000 <= Date.now() ? "토큰 만료일이 지났어요" : "블라블라가 로그인을 거절했어요 (그 계정으로 로그아웃했거나 토큰이 바뀐 경우)";
+        return `${when}${m ? ` <small>— ${m}</small>` : ""}. 로그인 정보를 새로 복사해 넣어 주세요.`;
+    };
     // Cloudflare에 배포된 Worker 코드가 예전 것이면 (자동 재로그인 없음) 먼저 알려 줌
     const stale = (saved.version || "") < WORKER_LATEST
-        ? `<p class="warn">Cloudflare Worker 코드가 예전 버전입니다 (지금 ${esc(saved.version || "알 수 없음")}, 최신 ${WORKER_LATEST}). GitHub의 <code>worker/blabla-proxy.js</code>를 Worker에 붙여넣고 Deploy 한 뒤 ${bad.length ? "아래 " : ""}「지금 다시 확인」을 눌러 주세요.${bad.length ? "" : ` <button class="btn small" id="cookie-recheck">지금 다시 확인</button>`}</p>` : "";
+        ? `<p class="warn">Cloudflare Worker 코드가 예전 버전입니다 (지금 ${esc(saved.version || "알 수 없음")}, 최신 ${WORKER_LATEST}). GitHub Actions의 「Deploy Worker」를 실행(또는 <code>worker/blabla-proxy.js</code>를 Worker에 붙여넣고 Deploy)한 뒤 ${bad.length ? "아래 " : ""}「지금 다시 확인」을 눌러 주세요.${bad.length ? "" : ` <button class="btn small" id="cookie-recheck">지금 다시 확인</button>`}</p>` : "";
     if (!bad.length) {
         // 아직 살아 있어도 쿠키에 적힌 만료일이 3일 안이면 미리 알려 줌
-        const soon = Object.entries(exp).filter(([, t]) => t * 1000 - Date.now() < 3 * 86400000);
-        if (!soon.length) return stale;
-        return stale.replace(/ <button[^]*?<\/button>/, "") + `<p class="warn">블라블라 쿠키가 곧 만료됩니다: <b>${soon.map(([k, t]) => `${esc(COOKIE_LABEL[k] || k)} ${expiryText(t)}`).join(", ")}</b><br>
-            만료 전에 블라블라에 다시 로그인해서 cookie를 새로 넣어 두면 끊기지 않습니다. ${btns}</p>`;
+        if (!soonKeys.length) return stale;
+        return stale.replace(/ <button[^]*?<\/button>/, "") + `<p class="warn">블라블라 로그인이 곧 만료됩니다: <b>${soonKeys.map((k) => `${esc(COOKIE_LABEL[k] || k)} ${expiryText(exp[k])}`).join(", ")}</b><br>
+            만료 전에 그 계정으로 블라블라에 로그인해서 로그인 정보를 새로 넣어 두면 끊기지 않습니다. ${btns}</p>`;
     }
-    // 만료일 전에 끊겼다면 = 다른 곳에서 다시 로그인·로그아웃해서 토큰이 바뀐 것
-    const early = bad.filter(([k]) => exp[k] && exp[k] * 1000 > Date.now());
-    return stale + `<p class="warn">블라블라 쿠키가 만료됐습니다: <b>${bad.map(([k]) => esc(COOKIE_LABEL[k] || k) + (exp[k] ? ` <small>(쿠키 만료일 ${expiryText(exp[k])})</small>` : "")).join(", ")}</b><br>
-        ${early.length ? `만료일 전에 끊겼어요 → 그 계정으로 블라블라에서 로그아웃했거나 다른 브라우저·기기에서 다시 로그인해서 예전 토큰이 무효가 된 경우입니다.<br>` : ""}
-        그 계정으로 블라블라에 다시 로그인해서 cookie를 복사한 뒤, Cloudflare Worker의 같은 이름 비밀값에 새로 넣어 주세요. (확인 ${new Date(saved.at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}${saved.version ? ` · Worker ${esc(saved.version)}` : ""})
-        ${btns}</p>`;
+    const reasons = bad.map(([k]) => why(k) && `<li><b>${esc(COOKIE_LABEL[k] || k)}</b>: ${why(k)}</li>`).filter(Boolean).join("");
+    return stale + `<div class="warn">블라블라 로그인이 끊겼습니다: <b>${bad.map(([k]) => esc(COOKIE_LABEL[k] || k) + (exp[k] ? ` <small>(토큰 만료일 ${expiryText(exp[k])})</small>` : "")).join(", ")}</b>
+        ${reasons ? `<ul class="warn-why">${reasons}</ul>` : "<br>그 계정으로 블라블라에 로그인해서 로그인 정보를 복사한 뒤, Cloudflare Worker의 같은 이름 비밀값에 넣어 주세요."}
+        <span class="muted">(확인 ${new Date(saved.at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}${saved.version ? ` · Worker ${esc(saved.version)}` : ""})</span>
+        ${btns}</div>`;
 }
 
 export async function renderDashboard() {
@@ -206,11 +216,13 @@ export async function renderDashboard() {
         ${achCard}
     </div>`;
     wireShifty(view);
-    // 갱신 방법: 유니온 레이드 탭의 안내를 펼쳐서 보여 줌
-    $("#cookie-howto")?.addEventListener("click", async () => {
-        document.querySelector('.hub-tab[data-tab="union"]').click();
-        for (let i = 0; i < 20 && !document.getElementById("cookie-help"); i++) await new Promise((r) => setTimeout(r, 150));
-        const d = document.getElementById("cookie-help");
+    // 갱신 방법: BLA_COOKIE면 도감 탭, 유니온용이면 유니온 레이드 탭의 안내를 펼쳐서 보여 줌
+    $("#cookie-howto")?.addEventListener("click", async (e) => {
+        const kind = e.currentTarget.dataset.guide === "collection" ? "collection" : "union";
+        document.querySelector(`.hub-tab[data-tab="${kind}"]`).click();
+        const id = `login-help-${kind}`;
+        for (let i = 0; i < 20 && !document.getElementById(id); i++) await new Promise((r) => setTimeout(r, 150));
+        const d = document.getElementById(id);
         if (d) { d.open = true; d.scrollIntoView({ behavior: "smooth", block: "start" }); }
     });
     // 쿠키를 바꿔 넣은 뒤 1시간을 기다리지 않고 바로 확인

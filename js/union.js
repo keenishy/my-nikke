@@ -4,6 +4,9 @@ import { ACCOUNTS } from "./config.js";
 import { cdnUrl, loadNikkeList, portraitUrl, ELEMENT, ELEMENT_ICON } from "./meta.js";
 import { fetchUnions, fetchUnionRaid, fetchUnionMembers, getAccessKey } from "./sync.js";
 import { recordMemberChanges, setRosterMembers } from "./union-book.js";
+import { loginHelpHtml, wireLoginHelp } from "./login-help.js";
+
+wireLoginHelp();
 
 // 저장 위치 (허브 Firebase)
 //   union_info/latest          : 계정별 소속 유니온 + 유니온 공개 정보 (블라블라에서 받은 그대로)
@@ -57,22 +60,8 @@ function normalizeRaid(r) {
 }
 
 // ---------- 화면 ----------
-// 블라블라 쿠키 갱신 방법 (유니온 레이드 탭 위쪽에 접어 둠, 홈 쿠키 경고에서 바로 열 수 있음)
-const COOKIE_HELP = `<details class="cookie-help" id="cookie-help"><summary>블라블라 쿠키 갱신 방법 <small class="muted">(쿠키 만료 경고가 뜨거나 유니온·도감을 못 받을 때)</small></summary>
-    <ol>
-        <li><b>어떤 쿠키?</b> 홈 경고에 만료된 이름(BLA_COOKIE, Pastel6 …)이 나옵니다. <b>BLA_COOKIE = 케니</b>(도감·LOVEABLE·오늘 할 일). 나머지는 유니온마다 그 유니온 소속 계정 쿠키면 됩니다(아래 유니온 카드의 계정 칩 참고). 이름은 아무거나 상관없고 기존 이름에 덮어쓰면 됩니다.</li>
-        <li>크롬·웨일 <b>시크릿 창</b>을 새로 엽니다. 이미 열린 시크릿 창이 있으면 <b>모두 닫고</b> 새로 엽니다 (시크릿 창끼리는 로그인이 공유됨).</li>
-        <li><b>blablalink.com</b>에 그 계정으로 로그인하고, 오른쪽에 「캐릭터를 연동해 주세요」가 보이면 <b>연동</b>을 누릅니다.</li>
-        <li><b>F12</b>(개발자 도구)를 엽니다. 「Paused in debugger」로 멈추면 <b>Ctrl + F8</b> → <b>F8</b>.</li>
-        <li><b>Network</b> 탭 → 「<b>Disable cache</b>」 체크 → 필터 <b>Fetch/XHR</b> → <b>F5</b> → 목록에서 <code>GetSavedRoleInfo</code> 클릭 → Headers → Request Headers의 <b>Cookie</b> 값 우클릭 → <b>Copy value</b>.<br>
-            <code>game_token=</code>과 <code>game_openid=</code>이 들어 있으면 OK. 「Provisional headers are shown」만 보이면 다른 <code>Get…</code> 요청을 누릅니다.
-            <span class="muted">(Console의 <code>copy(document.cookie)</code>로는 로그인 토큰이 안 나와서 쓸 수 없음)</span></li>
-        <li><b>Cloudflare 대시보드</b> → Workers &amp; Pages → <b>my-nikke</b> → Settings → Variables and Secrets → 해당 이름 편집 → 붙여넣기 → 저장(Deploy).</li>
-        <li><b>블라블라에서 로그아웃하지 말고</b> 시크릿 창을 그냥 닫습니다 (로그아웃하면 방금 쿠키가 바로 무효). 다음 계정은 2번부터 다시.</li>
-        <li>허브 홈 경고의 「지금 다시 확인」(또는 연동 설정 「저장하고 연결 확인」)으로 ok인지 확인 → 이 탭에서 「멤버 목록 갱신」, 「안 받은 시즌 모두 불러오기」.</li>
-    </ol>
-    <p class="muted">블라블라 세션이 끊겨도 Worker가 쿠키 안의 로그인 토큰으로 자동으로 다시 로그인합니다. 쿠키를 새로 넣어야 하는 건 토큰 만료일이 지났을 때뿐이고, 홈 화면이 만료 3일 전부터 미리 알려 줍니다. 만료일 전에 끊기면 그 계정으로 로그아웃해서 토큰이 무효가 된 경우예요.<br>
-    쿠키 값은 계정 로그인 정보라 다른 곳에 올리지 마세요.</p></details>`;
+// 블라블라 로그인 갱신 방법 (유니온 레이드 탭 위쪽에 접어 둠, 홈 경고의 「갱신 방법 보기」에서 바로 열 수 있음)
+const COOKIE_HELP = loginHelpHtml("union");
 
 function render() {
     const ids = guildIds();

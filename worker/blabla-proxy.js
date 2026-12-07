@@ -7,8 +7,9 @@
 //   ACCOUNTS    : {"계정이름":"1234567890", ...}  (계정 이름 → openid 숫자)
 //   ACCESS_KEY  : 아무 긴 문자열. 허브가 요청할 때 ?key= 로 같이 보냄
 //
-// 로그인 유지: 블라블라 세션이 끊기면 쿠키 안의 로그인 토큰으로 자동으로 다시 로그인함 (아래 「자동 재로그인」)
-//   → 쿠키를 새로 넣어야 하는 건 토큰 만료일(game_expire_time)이 지났거나, 그 계정으로 로그아웃해서 토큰이 무효가 됐을 때뿐
+// 로그인 유지: 비밀값에 「로그인 정보」(localStorage의 __ss_storage_ls_cache_login_meta__ JSON)를 넣으면
+//   세션이 끊길 때마다 자동으로 다시 로그인함 (아래 「로그인 유지」). 예전 방식 cookie도 그대로 받음
+//   → 새로 넣어야 하는 건 토큰 만료일이 지났거나, 그 계정으로 로그아웃해서 토큰이 무효가 됐을 때뿐
 //
 // 사용법:
 //   GET /?key=...                → 등록된 계정 이름 목록 + 쿠키 상태
@@ -21,7 +22,7 @@
 
 const API = "https://api.blablalink.com/api/";
 const AREA = 83; // 한국 서버
-const VERSION = "2026-12-07"; // 허브에서 배포된 코드가 최신인지 확인용
+const VERSION = "2026-12-07.2"; // 허브에서 배포된 코드가 최신인지 확인용
 const COMMON = { game_id: "29080", area_id: "global", source: "pc_web", intl_game_id: "29080", language: "ko", env: "prod" };
 
 const cors = {
@@ -47,13 +48,16 @@ async function rawPost(path, body, cookie) {
   return r.text();
 }
 
-// ---------- 자동 재로그인 ----------
-// 블라블라는 "로그인 세션"이 먼저 끊기고, 쿠키 안의 로그인 토큰(game_token, 만료일 game_expire_time)은 더 오래 감.
-// 블라블라 웹페이지처럼 세션이 끊기면(300001/300004) 토큰으로 /api/user/Login을 다시 불러 새 세션을 받아 씀.
-// (빵산기·nikke-api가 쓰는 방식. 토큰 자체가 만료되거나 로그아웃으로 무효가 되면 그때만 쿠키를 새로 넣으면 됨)
+// ---------- 로그인 유지 ----------
+// 비밀값(BLA_COOKIE, 유니온용 이름들)에는 둘 중 하나를 넣을 수 있음
+//   1) 로그인 정보 (추천): 블라블라 Console에서 copy(localStorage.getItem("__ss_storage_ls_cache_login_meta__"))로 복사한 JSON
+//      Level Infinite 로그인 토큰(token, token_expire_time)이 들어 있어서, 블라블라 웹페이지처럼 /api/user/Login을
+//      불러 세션을 새로 받음 (빵산기·nikke-api와 같은 방식). 세션이 끊겨도 토큰 만료일까지 알아서 다시 로그인함
+//   2) 예전 방식 cookie (Network 탭에서 복사): 세션이 살아 있는 동안 쓰고, 끊기면 cookie 안의 값으로 다시 로그인을 시도
 const SESSION_GONE = new Set([300001, 300004]);
 const loggedOut = (code) => SESSION_GONE.has(code);
-const sessions = new Map(); // 비밀값(쿠키 원문) → 다시 로그인해서 받은 세션 cookie (이 Worker 인스턴스가 살아 있는 동안)
+const sessions = new Map();  // 비밀값 → 로그인해서 받은 세션 cookie (이 Worker 인스턴스가 살아 있는 동안)
+const lastLogin = new Map(); // 비밀값 → 마지막 로그인 시도 결과 { code, msg } (연결 확인에 실패 이유를 보여 주려고)
 
 function cookieField(cookie, name) {
   const m = String(cookie || "").match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`));
@@ -61,36 +65,91 @@ function cookieField(cookie, name) {
   try { return decodeURIComponent(m[1]).trim(); } catch { return m[1].trim(); }
 }
 
-async function relogin(cookie) {
-  const openid = cookieField(cookie, "game_openid"), token = cookieField(cookie, "game_token");
-  if (!openid || !token) return null;
-  const r = await fetch(API + "user/Login", {
-    method: "POST",
-    headers: HEADERS,
-    redirect: "manual",
-    body: JSON.stringify({
-      game_openid: openid,
-      game_channelid: Number(cookieField(cookie, "game_channelid")) || 6,
-      game_token: token,
-      game_id: "29080",
-      game_expire_time: cookieField(cookie, "game_expire_time"),
-      game_uid: cookieField(cookie, "game_uid"),
-    }),
-  });
-  const set = typeof r.headers.getSetCookie === "function" ? r.headers.getSetCookie() : (r.headers.getAll?.("Set-Cookie") || []);
-  const j = await r.json().catch(() => ({}));
-  if (j.code !== 0 || !set.length) return null;
-  return set.map((c) => c.split(";")[0]).filter(Boolean).join("; ");
+const isJsonSecret = (v) => typeof v === "string" && v.trim().startsWith("{");
+
+// JSON 문자열(두 번 감싸진 것, {value, expiry}로 감싼 저장 형식 포함) → 객체
+function unwrap(v, depth = 0) {
+  let o = v;
+  for (let i = 0; i < 3 && typeof o === "string"; i++) { try { o = JSON.parse(o); } catch { return null; } }
+  if (!o || typeof o !== "object") return null;
+  if (depth < 3 && o.value !== undefined && !o.token && !o.game_token && !o.channel_info) return unwrap(o.value, depth + 1);
+  return o;
 }
 
-async function post(env, path, body, cookie = env.BLA_COOKIE) {
-  const session = sessions.get(cookie);
-  const text = await rawPost(path, body, session || cookie);
-  if (!cookie || !loggedOut(codeOf(text))) return text;
-  // 세션이 끊김 → 토큰으로 다시 로그인해서 한 번 더 (토큰까지 죽었으면 원래 응답 그대로 → "만료" 표시)
-  const fresh = await relogin(cookie).catch(() => null);
-  if (!fresh) { sessions.delete(cookie); return text; }
-  sessions.set(cookie, fresh);
+// 비밀값 → 로그인에 필요한 값 { kind, openid, token, uid, channel, expires, fields(이름만) }
+function credsOf(secret) {
+  if (typeof secret !== "string" || !secret.trim()) return null;
+  if (!isJsonSecret(secret)) {
+    const f = (n) => cookieField(secret, n);
+    const c = { kind: "cookie", openid: f("game_openid"), token: f("game_token"), uid: f("game_uid"),
+      channel: Number(f("game_channelid")) || 0, expires: f("game_expire_time"),
+      fields: secret.split(";").map((p) => p.split("=")[0].trim()).filter((n) => /^game_/.test(n)) };
+    return c.openid && c.token ? c : null;
+  }
+  const o = unwrap(secret);
+  if (!o) return null;
+  const ci = o.channel_info && typeof o.channel_info === "object" ? o.channel_info : {};
+  const has = (x) => x !== undefined && x !== null && x !== "";
+  const pick = (...xs) => xs.find(has);
+  let c;
+  // 블라블라 로그인 화면이 /api/user/Login에 넘기는 값과 같은 짝으로 맞춤
+  if (has(o.game_token)) c = { openid: o.game_openid, token: o.game_token, uid: o.game_uid, channel: o.game_channelid, expires: o.game_expire_time };
+  else if (has(o.token)) c = { openid: pick(o.openid, o.open_id), token: o.token, uid: pick(ci.openid, o.uid), channel: pick(ci.channelId, ci.channel_id, o.channel_id, o.channelid), expires: pick(o.token_expire_time, o.expires, o.expire_time) };
+  else if (has(ci.token)) c = { openid: ci.openid, token: ci.token, uid: "", channel: pick(ci.channelId, ci.channel_id), expires: ci.expire_ts };
+  else return null;
+  const out = { kind: "login", openid: String(c.openid ?? ""), token: String(c.token ?? ""), uid: String(c.uid ?? ""),
+    channel: Number(c.channel) || 0, expires: String(c.expires ?? ""),
+    fields: [...Object.keys(o), ...Object.keys(ci).map((k) => `channel_info.${k}`)] };
+  return out.openid && out.token ? out : null;
+}
+
+// 토큰 만료 시각(초). 밀리초로 적혀 있으면 초로 바꿈
+function expiresOf(c) {
+  let e = Number(c?.expires);
+  if (!Number.isFinite(e) || e <= 0) return null;
+  if (e > 1e12) e = Math.floor(e / 1000);
+  return e;
+}
+
+async function login(secret) {
+  const c = credsOf(secret);
+  if (!c) { lastLogin.set(secret, { code: -1, msg: "로그인 값(openid·token)을 찾지 못함" }); return null; }
+  try {
+    const r = await fetch(API + "user/Login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      redirect: "manual",
+      body: JSON.stringify({
+        game_openid: c.openid, game_channelid: c.channel || 6, game_token: c.token,
+        game_id: "29080", game_expire_time: c.expires, game_uid: c.uid,
+      }),
+    });
+    const set = typeof r.headers.getSetCookie === "function" ? r.headers.getSetCookie() : (r.headers.getAll?.("Set-Cookie") || []);
+    const j = await r.json().catch(() => ({}));
+    lastLogin.set(secret, { code: j.code ?? r.status, msg: String(j.msg || (set.length ? "" : "세션 cookie를 받지 못함")).slice(0, 160) });
+    if (j.code !== 0 || !set.length) return null;
+    return set.map((x) => x.split(";")[0]).filter(Boolean).join("; ");
+  } catch (e) {
+    lastLogin.set(secret, { code: -1, msg: String(e?.message || e).slice(0, 160) });
+    return null;
+  }
+}
+
+async function post(env, path, body, secret = env.BLA_COOKIE) {
+  if (!secret) return rawPost(path, body, "");
+  // 로그인 정보(JSON)는 바로 쓸 수 있는 cookie가 아니라서 먼저 로그인해 세션을 받음
+  let session = sessions.get(secret) || (isJsonSecret(secret) ? "" : secret);
+  if (!session) {
+    session = await login(secret);
+    if (!session) return JSON.stringify({ code: 300001, msg: "login failed" });
+    sessions.set(secret, session);
+  }
+  const text = await rawPost(path, body, session);
+  if (!loggedOut(codeOf(text))) return text;
+  // 세션이 끊김 → 다시 로그인해서 한 번 더 (토큰까지 죽었으면 원래 응답 그대로 → "만료" 표시)
+  const fresh = await login(secret);
+  if (!fresh) { sessions.delete(secret); return text; }
+  sessions.set(secret, fresh);
   return rawPost(path, body, fresh);
 }
 
@@ -123,18 +182,17 @@ export default {
 
     if (url.pathname === "/") {
       const me = await post(env, "game/proxy/Game/GetSavedRoleInfo", {});
-      const extra = {};
+      // 로그인 비밀값마다 상태 · 토큰 만료 시각(초) · 진단(형식, 들어 있는 항목 이름, 마지막 로그인 결과). 값 자체는 내보내지 않음
+      const extra = {}, expires = {}, diag = {};
       for (const [k, v] of Object.entries(env)) {
-        if (k === "BLA_COOKIE" || typeof v !== "string" || !v.includes("game_token=")) continue;
-        extra[k] = codeOf(await calm(env, "game/proxy/Game/GetSavedRoleInfo", {}, v)) === 0 ? "ok" : "만료 또는 잘못됨";
+        const c = credsOf(v);
+        if (!c) continue;
+        if (k !== "BLA_COOKIE") extra[k] = codeOf(await calm(env, "game/proxy/Game/GetSavedRoleInfo", {}, v)) === 0 ? "ok" : "만료 또는 잘못됨";
+        const e = expiresOf(c);
+        if (e) expires[k] = e;
+        diag[k] = { kind: c.kind, fields: c.fields, login: lastLogin.get(v) || null };
       }
-      // 쿠키 안의 game_expire_time(초) = 블라블라 로그인 토큰의 만료 시각. 값만 돌려주고 쿠키 자체는 내보내지 않음
-      const expires = {};
-      for (const [k, v] of Object.entries(env)) {
-        const m = typeof v === "string" && v.includes("game_token=") && v.match(/(?:^|;\s*)game_expire_time=(\d+)/);
-        if (m) expires[k] = Number(m[1]);
-      }
-      return reply({ version: VERSION, accounts: Object.keys(accounts), cookie: codeOf(me) === 0 ? "ok" : "만료 또는 잘못됨", union_cookies: extra, expires });
+      return reply({ version: VERSION, accounts: Object.keys(accounts), cookie: codeOf(me) === 0 ? "ok" : "만료 또는 잘못됨", union_cookies: extra, expires, diag });
     }
 
     if (url.pathname === "/sync") {
@@ -196,7 +254,7 @@ export default {
     // 유니온 레이드·멤버는 로그인 계정이 속한 유니온만 보이므로, 넣어 둔 쿠키를 차례로 시도
     // (이 유니온에서 성공한 쿠키를 앞에 두기 위해 BLA_COOKIE_<유니온id> 이름이 있으면 먼저 씀)
     const cookieCandidates = (guild) => {
-      const all = Object.entries(env).filter(([k, v]) => typeof v === "string" && v.includes("game_token="));
+      const all = Object.entries(env).filter(([, v]) => credsOf(v));
       const named = all.filter(([k]) => k === `BLA_COOKIE_${guild}`);
       const rest = all.filter(([k]) => k !== `BLA_COOKIE_${guild}` && k !== "BLA_COOKIE");
       const base = all.filter(([k]) => k === "BLA_COOKIE");
@@ -204,7 +262,7 @@ export default {
     };
     // 쿠키 주인(game_openid)의 소속 유니온 id
     const ownerGuild = async (cookie) => {
-      const me = (cookie.match(/game_openid=(\d+)/) || [])[1];
+      const me = credsOf(cookie)?.openid;
       if (!me) return "";
       const text = await calm(env, "game/proxy/Game/GetUserProfileBasicInfo", { intl_open_id: me, nikke_area_id: AREA }, cookie);
       return String(JSON.parse(text).data?.basic_info?.gsn || "");
@@ -239,7 +297,7 @@ export default {
       // 진행 중인 시즌은 다른 API를 씀 (블라블라 유니온 레이드 페이지와 같은 방식)
       const live = url.searchParams.get("live") === "1";
       const got = await withGuildCookie(guild, async (cookie) => {
-        const me = (cookie.match(/game_openid=(\d+)/) || [])[1] || Object.values(accounts)[0];
+        const me = credsOf(cookie)?.openid || Object.values(accounts)[0];
         const first = live
           ? await calm(env, "game/proxy/Game/GetUnionRaidData", { guild_id: guild, nikke_area_id: AREA, intl_open_id: me }, cookie)
           : await calm(env, "game/proxy/Game/GetUnionRaidDataOfGuildSeason", { area_id: AREA, guild_id: guild, season_id: season }, cookie);
