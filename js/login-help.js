@@ -2,7 +2,8 @@
 // 새 방법: localStorage의 로그인 정보(JSON)를 넣으면 Worker가 세션이 끊길 때마다 알아서 다시 로그인함
 // 예전 방법: Network 탭의 cookie (세션이 끊기면 다시 넣어야 할 수 있음)
 
-export const LOGIN_INFO_CMD = `copy(localStorage.getItem("__ss_storage_ls_cache_login_meta__"))`;
+// 결과가 undefined만 나오면 실패한 줄 알기 쉬워서, 복사됐는지(글자 수)·로그인이 안 됐는지를 한국어로 보여 줌 (값 자체는 화면에 안 나옴)
+export const LOGIN_INFO_CMD = `nkLogin=localStorage.getItem("__ss_storage_ls_cache_login_meta__"); copy(nkLogin); nkLogin ? "복사됨 ✓ (" + nkLogin.length + "자) 이제 Cloudflare에 붙여넣으세요" : "로그인 정보 없음 — 블라블라에 로그인한 뒤 F5 누르고 다시"`;
 
 const TARGET = {
     collection: {
@@ -27,12 +28,21 @@ export function loginHelpHtml(kind) {
     <ol>
         <li>크롬·웨일 <b>시크릿 창</b>을 새로 엽니다. 이미 열린 시크릿 창이 있으면 <b>모두 닫고</b> 새로 엽니다.</li>
         <li><b>blablalink.com</b>에 ${t.account}으로 로그인합니다. 「캐릭터를 연동해 주세요」가 보이면 <b>연동</b>을 누릅니다.</li>
-        <li><b>F12</b> → <b>Console</b> 탭을 엽니다. 「Paused in debugger」로 멈추면 <b>Ctrl + F8</b> → <b>F8</b>.</li>
-        <li>아래 명령을 붙여넣고 <b>Enter</b>. 아래에 <code>undefined</code>가 나오면 복사된 것입니다.<br>
-            <code class="lh-cmd">${LOGIN_INFO_CMD}</code> <button type="button" class="btn small" data-copy-login-cmd>명령 복사</button><br>
-            <span class="muted">붙여넣기가 막히고 경고가 나오면 <code>allow pasting</code>을 직접 입력하고 Enter → 다시 붙여넣기.</span></li>
-        <li><b>Cloudflare 대시보드</b> → Workers &amp; Pages → <b>my-nikke</b> → Settings → Variables and Secrets → ${t.secret} 편집 → 붙여넣기 → 저장(Deploy).<br>
-            <span class="muted">복사된 값은 <code>{"openid":…</code>처럼 <b>{</b>로 시작하는 긴 글입니다. 예전 cookie 자리에 그대로 덮어쓰면 됩니다.</span></li>
+        <li><b>F12</b>로 개발자 도구를 열고 위쪽 탭에서 <b>Console</b>(한국어 화면은 <b>콘솔</b>)을 누릅니다. 탭이 안 보이면 <b>»</b>를 눌러 찾습니다.
+            화면이 「Paused in debugger」(디버거에서 일시중지됨)로 멈추면 <b>Ctrl + F8</b> → <b>F8</b>.</li>
+        <li>아래 <b>「명령 복사」</b>를 누르고 → 콘솔 맨 아래 <b>&gt;</b> 옆 빈칸을 클릭 → <b>Ctrl + V</b> → <b>Enter</b>.<br>
+            <code class="lh-cmd">${LOGIN_INFO_CMD}</code> <button type="button" class="btn small" data-copy-login-cmd>명령 복사</button>
+            <ul class="lh-cases">
+                <li><b>붙여넣기가 안 되고 경고문이 나오면</b>: 그 빈칸에 <code>붙여넣기 허용</code>을 <b>직접 타이핑</b>하고 Enter → 다시 Ctrl + V → Enter.
+                    <span class="muted">(경고문에 <code>{PH1}</code>이라고 나와도 똑같이 <code>붙여넣기 허용</code>. 영어 화면만 <code>allow pasting</code> — 한국어 화면에서 이걸 치면 빨간 SyntaxError가 납니다)</span></li>
+                <li><code>'복사됨 ✓ (…자)'</code>가 나오면 <b>성공</b>. 로그인 정보가 클립보드에 들어갔습니다 (값이 화면에 안 나오는 게 정상).</li>
+                <li><code>'로그인 정보 없음'</code>이면 로그인이 안 된 상태 → 블라블라에 로그인됐는지 확인 → F5 → 다시.</li>
+            </ul>
+            <details class="lh-old"><summary>콘솔이 계속 안 되면 — 명령 없이 복사하기</summary>
+                개발자 도구 위쪽 <b>Application</b>(애플리케이션) 탭 → 왼쪽 <b>Local storage</b>(로컬 저장소) → <code>https://www.blablalink.com</code> → 오른쪽 표에서 Key가 <code>__ss_storage_ls_cache_login_meta__</code>인 줄의 <b>Value 칸을 더블클릭</b> → <b>Ctrl + A</b> → <b>Ctrl + C</b> → Esc.<br>
+                <span class="muted">이 방법은 값이 화면에 그대로 보이니 캡처해서 어디에도 올리지 마세요.</span></details></li>
+        <li><b>Cloudflare 대시보드</b> → Workers &amp; Pages → <b>my-nikke</b> → 위쪽 <b>Settings</b> → <b>Variables and Secrets</b> → ${t.secret} 줄의 <b>연필(편집)</b> → Value 칸에 <b>Ctrl + V</b> → <b>Deploy</b>.<br>
+            <span class="muted">비밀값이라 원래 값은 안 보이는 게 정상입니다. 붙여넣은 값이 <code>{"openid":…</code>처럼 <b>{</b>로 시작하는 긴 글이면 맞아요 (<code>null</code>이면 4번부터 다시). 예전 cookie 자리에 그대로 덮어쓰면 됩니다.</span></li>
         <li><b>블라블라에서 로그아웃하지 말고</b> 시크릿 창을 그냥 닫습니다 (로그아웃하면 그 토큰이 바로 무효).</li>
         <li>허브 홈 경고의 「지금 다시 확인」 → 경고가 사라지면 끝. 토큰 만료일이 다가오면 홈 화면이 3일 전부터 알려 줍니다.</li>
     </ol>

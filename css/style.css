@@ -669,3 +669,5 @@ dialog.wide, #banner-dialog, #recolor-dialog, #raid-dialog { width: min(1200px, 
 .cookie-help .lh-old { margin: 6px 0 8px; padding: 6px 10px; border: 1px dashed var(--border); border-radius: 8px; }
 .cookie-help .lh-old summary { font-weight: 600; }
 .warn .warn-why { margin: 6px 0; padding-left: 20px; line-height: 1.6; }
+.cookie-help .lh-cases { margin: 2px 0 4px; padding-left: 18px; line-height: 1.6; }
+.cookie-help .lh-cases li { margin: 2px 0; }
