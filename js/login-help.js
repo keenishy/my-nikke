@@ -2,8 +2,11 @@
 // 새 방법: localStorage의 로그인 정보(JSON)를 넣으면 Worker가 세션이 끊길 때마다 알아서 다시 로그인함
 // 예전 방법: Network 탭의 cookie (세션이 끊기면 다시 넣어야 할 수 있음)
 
-// 결과가 undefined만 나오면 실패한 줄 알기 쉬워서, 복사됐는지(글자 수)·로그인이 안 됐는지를 한국어로 보여 줌 (값 자체는 화면에 안 나옴)
-export const LOGIN_INFO_CMD = `nkLogin=localStorage.getItem("__ss_storage_ls_cache_login_meta__"); copy(nkLogin); nkLogin ? "복사됨 ✓ (" + nkLogin.length + "자) 이제 Cloudflare에 붙여넣으세요" : "로그인 정보 없음 — 블라블라에 로그인한 뒤 F5 누르고 다시"`;
+// 로그인 정보 전체는 구글 연동 정보(이메일·구글 토큰 등)까지 들어 있어 5kB가 넘음 → Cloudflare 비밀값 한도(5.1kB) 초과.
+// 그래서 다시 로그인에 필요한 항목만 골라 복사함 (블라블라가 /api/user/Login에 넘기는 값과 같은 짝):
+//   openid · token · token_expire_time · channel_info.channelId · channel_info.openid  (200자 안팎)
+// 콘솔 결과: 성공하면 '복사 완료', 로그인 안 된 창이면 빨간 TypeError
+export const LOGIN_INFO_CMD = `copy(JSON.stringify((m=>({openid:m.openid,token:m.token,token_expire_time:m.token_expire_time,channel_info:{channelId:m.channel_info.channelId,openid:m.channel_info.openid}}))(JSON.parse(localStorage.getItem("__ss_storage_ls_cache_login_meta__"))))),"복사 완료"`;
 
 const TARGET = {
     collection: {
@@ -35,14 +38,13 @@ export function loginHelpHtml(kind) {
             <ul class="lh-cases">
                 <li><b>붙여넣기가 안 되고 경고문이 나오면</b>: 그 빈칸에 <code>붙여넣기 허용</code>을 <b>직접 타이핑</b>하고 Enter → 다시 Ctrl + V → Enter.
                     <span class="muted">(경고문에 <code>{PH1}</code>이라고 나와도 똑같이 <code>붙여넣기 허용</code>. 영어 화면만 <code>allow pasting</code> — 한국어 화면에서 이걸 치면 빨간 SyntaxError가 납니다)</span></li>
-                <li><code>'복사됨 ✓ (…자)'</code>가 나오면 <b>성공</b>. 로그인 정보가 클립보드에 들어갔습니다 (값이 화면에 안 나오는 게 정상).</li>
-                <li><code>'로그인 정보 없음'</code>이면 로그인이 안 된 상태 → 블라블라에 로그인됐는지 확인 → F5 → 다시.</li>
+                <li><code>'복사 완료'</code>가 나오면 <b>성공</b>. 필요한 로그인 항목만 클립보드에 들어갔습니다 (값이 화면에 안 나오는 게 정상).</li>
+                <li>빨간 오류(<code>TypeError … null</code>)가 나오면 로그인이 안 된 상태 → 블라블라에 로그인됐는지 확인 → F5 → 다시.</li>
             </ul>
-            <details class="lh-old"><summary>콘솔이 계속 안 되면 — 명령 없이 복사하기</summary>
-                개발자 도구 위쪽 <b>Application</b>(애플리케이션) 탭 → 왼쪽 <b>Local storage</b>(로컬 저장소) → <code>https://www.blablalink.com</code> → 오른쪽 표에서 Key가 <code>__ss_storage_ls_cache_login_meta__</code>인 줄의 <b>Value 칸을 더블클릭</b> → <b>Ctrl + A</b> → <b>Ctrl + C</b> → Esc.<br>
-                <span class="muted">이 방법은 값이 화면에 그대로 보이니 캡처해서 어디에도 올리지 마세요.</span></details></li>
+            <span class="muted">명령은 다시 로그인에 필요한 항목만 골라 복사합니다 (구글 이메일·구글 토큰 같은 건 빼고). 그래서 Cloudflare 한도(5.1kB)에도 걸리지 않습니다.</span></li>
         <li><b>Cloudflare 대시보드</b> → Workers &amp; Pages → <b>my-nikke</b> → 위쪽 <b>Settings</b> → <b>Variables and Secrets</b> → ${t.secret} 줄의 <b>연필(편집)</b> → Value 칸에 <b>Ctrl + V</b> → <b>Deploy</b>.<br>
-            <span class="muted">비밀값이라 원래 값은 안 보이는 게 정상입니다. 붙여넣은 값이 <code>{"openid":…</code>처럼 <b>{</b>로 시작하는 긴 글이면 맞아요 (<code>null</code>이면 4번부터 다시). 예전 cookie 자리에 그대로 덮어쓰면 됩니다.</span></li>
+            <span class="muted">비밀값이라 원래 값은 안 보이는 게 정상입니다. 붙여넣은 값이 <code>{"openid":…</code>처럼 <b>{</b>로 시작하는 200자 안팎 글이면 맞아요. 예전 cookie 자리에 그대로 덮어쓰면 됩니다.<br>
+            「<b>too large</b> … exceeds the limit」 오류가 나오면 예전 명령으로 복사한 것 → 허브를 <b>Ctrl + F5</b>로 새로고침하고 새 「명령 복사」로 4번을 다시 하세요.</span></li>
         <li><b>블라블라에서 로그아웃하지 말고</b> 시크릿 창을 그냥 닫습니다 (로그아웃하면 그 토큰이 바로 무효).</li>
         <li>허브 홈 경고의 「지금 다시 확인」 → 경고가 사라지면 끝. 토큰 만료일이 다가오면 홈 화면이 3일 전부터 알려 줍니다.</li>
     </ol>
