@@ -223,14 +223,21 @@ function shiftMonth(step) {
 
 // ---------- 입력 창 (날짜 하나 × 7계정) ----------
 const opt = (list, val, blank) => (blank ? `<option value="">${blank}</option>` : "") + list.map((v) => `<option ${String(v) === String(val) ? "selected" : ""}>${v}</option>`).join("");
-const gearSelect = (cls, c, r) => `<select class="${cls}">${`<option value="">장비 없음</option>` + CORPS.flatMap((cc) => ROLES.map((rr) => `<option value="${cc}|${rr}" ${cc === c && rr === r ? "selected" : ""}>${cc} ${rr}</option>`)).join("")}</select>`;
+// 장비: 회사 칸 + 종류(화력·방어·지원) 칸. 회사가 비어 있으면 장비 없음
+const gearSelect = (cls, c, r) => `<div class="gear-pick ${cls}">
+    <select class="gc" title="장비 회사"><option value="">장비 없음</option>${CORPS.map((cc) => `<option ${cc === c ? "selected" : ""}>${cc}</option>`).join("")}</select>
+    <select class="gr" title="장비 종류"><option value="">종류</option>${ROLES.map((rr) => `<option ${rr === r ? "selected" : ""}>${rr}</option>`).join("")}</select></div>`;
+const readGear = (el, cls) => {
+    const c = el.querySelector(`.${cls} .gc`).value;
+    return [c, c ? el.querySelector(`.${cls} .gr`).value : ""];
+};
 const modButtons = (cls, v) => `<div class="mods-pick ${cls}">${[0, 1, 2, 3].map((n) => `<button type="button" data-v="${n}" class="${n === v ? "on" : ""}">${n}</button>`).join("")}</div>`;
 
 function runHtml(r, i) {
     return `<div class="ic-run" data-i="${i}">
         <div class="ic-run-head"><span>${i + 1}회</span><select class="stage">${opt([9, 8, 7, 6, 5, 4, 3, 2, 1], r.stage)}</select><label><input type="checkbox" class="rskip" ${r.skip ? "checked" : ""}>스킵</label></div>
-        ${modButtons("mod", r.mod)}${gearSelect("gear", r.c, r.r)}
-        <div class="fb-only">${modButtons("fmod", r.fmod)}${gearSelect("fgear", r.fc, r.fr)}</div>
+        ${modButtons("mod", r.mod)}${gearSelect("gp-main", r.c, r.r)}
+        <div class="fb-only">${modButtons("fmod", r.fmod)}${gearSelect("gp-fb", r.fc, r.fr)}</div>
     </div>`;
 }
 
@@ -281,8 +288,8 @@ function readCards() {
     const out = {};
     document.querySelectorAll("#ic-accounts .ic-acc[data-keep]").forEach((card) => {
         const runs = [...card.querySelectorAll(".ic-run")].map((el) => {
-            const [c, r] = el.querySelector(".gear").value.split("|");
-            const [fc, fr] = el.querySelector(".fgear").value.split("|");
+            const [c, r] = readGear(el, "gp-main");
+            const [fc, fr] = readGear(el, "gp-fb");
             return {
                 stage: Number(el.querySelector(".stage").value), skip: el.querySelector(".rskip").checked,
                 mod: Number(el.querySelector(".mod .on")?.dataset.v || 0), c: c || "", r: r || "",
@@ -374,6 +381,10 @@ async function setup() {
     $("#ic-date").addEventListener("change", (e) => { if (e.target.value) openDay(e.target.value); });
     $("#ic-all-boss").addEventListener("change", (e) => { if (e.target.value) document.querySelectorAll("#ic-accounts .boss").forEach((s) => (s.value = e.target.value)); });
     $("#ic-day-fb").addEventListener("change", (e) => setDayFb(e.target.checked));
+    // 회사를 「장비 없음」으로 돌리면 종류 칸도 비움
+    $("#ic-accounts").addEventListener("change", (e) => {
+        if (e.target.matches(".gc") && !e.target.value) e.target.parentElement.querySelector(".gr").value = "";
+    });
     // 카드 안을 건드리면 그 계정은 저장 대상
     const touch = (e) => { const card = e.target.closest(".ic-acc"); if (card) { card.dataset.keep = "1"; card.classList.remove("untouched"); } };
     $("#ic-accounts").addEventListener("input", touch);

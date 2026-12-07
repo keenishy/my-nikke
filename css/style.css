@@ -659,3 +659,5 @@ dialog.wide, #banner-dialog, #recolor-dialog, #raid-dialog { width: min(1200px, 
 .nk-ph { display: inline-grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 8px; background: var(--bg); color: var(--muted, #888); font-weight: 700; }
 .nc-head .nk-ph { width: 54px; height: 54px; }
 .dhead .nk-ph { width: 64px; height: 64px; border-radius: 10px; }
+/* 특특요 입력: 장비 회사 + 종류 두 칸 */
+.gear-pick { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 3px; }
