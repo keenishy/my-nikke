@@ -7,6 +7,9 @@
 //   ACCOUNTS    : {"계정이름":"1234567890", ...}  (계정 이름 → openid 숫자)
 //   ACCESS_KEY  : 아무 긴 문자열. 허브가 요청할 때 ?key= 로 같이 보냄
 //
+// 로그인 유지: 블라블라 세션이 끊기면 쿠키 안의 로그인 토큰으로 자동으로 다시 로그인함 (아래 「자동 재로그인」)
+//   → 쿠키를 새로 넣어야 하는 건 토큰 만료일(game_expire_time)이 지났거나, 그 계정으로 로그아웃해서 토큰이 무효가 됐을 때뿐
+//
 // 사용법:
 //   GET /?key=...                → 등록된 계정 이름 목록 + 쿠키 상태
 //   GET /sync?key=...&acc=케니    → 그 계정의 니케 목록·육성 상세·전초기지 원본
@@ -18,7 +21,7 @@
 
 const API = "https://api.blablalink.com/api/";
 const AREA = 83; // 한국 서버
-const VERSION = "2026-12-06"; // 허브에서 배포된 코드가 최신인지 확인용
+const VERSION = "2026-12-07"; // 허브에서 배포된 코드가 최신인지 확인용
 const COMMON = { game_id: "29080", area_id: "global", source: "pc_web", intl_game_id: "29080", language: "ko", env: "prod" };
 
 const cors = {
@@ -29,22 +32,66 @@ const cors = {
 
 const reply = (body, status = 200) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: cors });
 
-async function post(env, path, body, cookie = env.BLA_COOKIE) {
-  const r = await fetch(API + path, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Channel-Type": "2",
-      "X-Language": "ko",
-      "X-Common-Params": JSON.stringify(COMMON),
-      "Origin": "https://www.blablalink.com",
-      "Referer": "https://www.blablalink.com/",
-      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
-      "Cookie": cookie,
-    },
-    body: JSON.stringify(body),
-  });
+const HEADERS = {
+  "Content-Type": "application/json",
+  "X-Channel-Type": "2",
+  "X-Language": "ko",
+  "X-Common-Params": JSON.stringify(COMMON),
+  "Origin": "https://www.blablalink.com",
+  "Referer": "https://www.blablalink.com/",
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
+};
+
+async function rawPost(path, body, cookie) {
+  const r = await fetch(API + path, { method: "POST", headers: { ...HEADERS, "Cookie": cookie || "" }, body: JSON.stringify(body) });
   return r.text();
+}
+
+// ---------- 자동 재로그인 ----------
+// 블라블라는 "로그인 세션"이 먼저 끊기고, 쿠키 안의 로그인 토큰(game_token, 만료일 game_expire_time)은 더 오래 감.
+// 블라블라 웹페이지처럼 세션이 끊기면(300001/300004) 토큰으로 /api/user/Login을 다시 불러 새 세션을 받아 씀.
+// (빵산기·nikke-api가 쓰는 방식. 토큰 자체가 만료되거나 로그아웃으로 무효가 되면 그때만 쿠키를 새로 넣으면 됨)
+const SESSION_GONE = new Set([300001, 300004]);
+const loggedOut = (code) => SESSION_GONE.has(code);
+const sessions = new Map(); // 비밀값(쿠키 원문) → 다시 로그인해서 받은 세션 cookie (이 Worker 인스턴스가 살아 있는 동안)
+
+function cookieField(cookie, name) {
+  const m = String(cookie || "").match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`));
+  if (!m) return "";
+  try { return decodeURIComponent(m[1]).trim(); } catch { return m[1].trim(); }
+}
+
+async function relogin(cookie) {
+  const openid = cookieField(cookie, "game_openid"), token = cookieField(cookie, "game_token");
+  if (!openid || !token) return null;
+  const r = await fetch(API + "user/Login", {
+    method: "POST",
+    headers: HEADERS,
+    redirect: "manual",
+    body: JSON.stringify({
+      game_openid: openid,
+      game_channelid: Number(cookieField(cookie, "game_channelid")) || 6,
+      game_token: token,
+      game_id: "29080",
+      game_expire_time: cookieField(cookie, "game_expire_time"),
+      game_uid: cookieField(cookie, "game_uid"),
+    }),
+  });
+  const set = typeof r.headers.getSetCookie === "function" ? r.headers.getSetCookie() : (r.headers.getAll?.("Set-Cookie") || []);
+  const j = await r.json().catch(() => ({}));
+  if (j.code !== 0 || !set.length) return null;
+  return set.map((c) => c.split(";")[0]).filter(Boolean).join("; ");
+}
+
+async function post(env, path, body, cookie = env.BLA_COOKIE) {
+  const session = sessions.get(cookie);
+  const text = await rawPost(path, body, session || cookie);
+  if (!cookie || !loggedOut(codeOf(text))) return text;
+  // 세션이 끊김 → 토큰으로 다시 로그인해서 한 번 더 (토큰까지 죽었으면 원래 응답 그대로 → "만료" 표시)
+  const fresh = await relogin(cookie).catch(() => null);
+  if (!fresh) { sessions.delete(cookie); return text; }
+  sessions.set(cookie, fresh);
+  return rawPost(path, body, fresh);
 }
 
 // 응답 코드만 빠르게 확인 (본문 전체를 파싱하지 않아 CPU 시간을 아낌)
@@ -98,7 +145,7 @@ export default {
 
       const chars = await post(env, "game/proxy/Game/GetUserCharacters", who);
       const code = codeOf(chars);
-      if (code === 300001) return reply({ error: "블라블라 로그인 쿠키가 만료됐습니다. BLA_COOKIE를 다시 넣어 주세요." }, 401);
+      if (loggedOut(code)) return reply({ error: "블라블라 로그인 쿠키가 만료됐습니다. BLA_COOKIE를 다시 넣어 주세요." }, 401);
       if (code !== 0) return reply({ error: "니케 목록을 받지 못했습니다", detail: chars.slice(0, 300) }, 502);
 
       const codes = JSON.parse(chars).data.characters.map((c) => c.name_code);
@@ -120,7 +167,7 @@ export default {
       for (const [name, openid] of Object.entries(accounts)) {
         const text = await calm(env, "game/proxy/Game/GetUserDailyContentsProgress", { intl_open_id: openid, nikke_area_id: AREA });
         const code = codeOf(text);
-        if (code === 300001) return reply({ error: "블라블라 로그인 쿠키가 만료됐습니다. BLA_COOKIE를 다시 넣어 주세요." }, 401);
+        if (loggedOut(code)) return reply({ error: "블라블라 로그인 쿠키가 만료됐습니다. BLA_COOKIE를 다시 넣어 주세요." }, 401);
         out[name] = code === 0 ? (JSON.parse(text).data?.daily_progress?.[0] || {}) : { error: `받지 못함 (코드 ${code})` };
       }
       return reply({ version: VERSION, fetched_at: new Date().toISOString(), accounts: out });
@@ -131,7 +178,7 @@ export default {
       const members = {};
       for (const [name, openid] of Object.entries(accounts)) {
         const text = await calm(env, "game/proxy/Game/GetUserProfileBasicInfo", { intl_open_id: openid, nikke_area_id: AREA });
-        if (codeOf(text) === 300001) return reply({ error: "블라블라 로그인 쿠키가 만료됐습니다. BLA_COOKIE를 다시 넣어 주세요." }, 401);
+        if (loggedOut(codeOf(text))) return reply({ error: "블라블라 로그인 쿠키가 만료됐습니다. BLA_COOKIE를 다시 넣어 주세요." }, 401);
         members[name] = JSON.parse(text).data?.basic_info?.gsn || "";
       }
       const unions = {};
@@ -177,7 +224,7 @@ export default {
         const result = await fn(cookie);
         const code = codeOf(result[0]);
         if (code === 1303028) continue;
-        if (code === 300001) { expiredName ||= name; continue; }
+        if (loggedOut(code)) { expiredName ||= name; continue; }
         return { result, name, owner };
       }
       return { error: expiredName
