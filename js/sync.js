@@ -17,8 +17,10 @@ export const checkWorker = () => callWorker("/");
 
 // 쿠키 확인 결과를 기억 (홈 경고가 1시간 동안 이 값을 씀). 연동 설정 창에서 확인해도 홈에 바로 반영
 export const COOKIE_CHECK_KEY = "hub_cookie_check";
+// 저장소의 worker/blabla-proxy.js VERSION과 맞춤. Cloudflare에 배포된 Worker가 이보다 예전이면 홈에서 알려 줌
+export const WORKER_LATEST = "2026-12-07";
 export function rememberCookieCheck(r) {
-    const saved = { at: Date.now(), cookies: { BLA_COOKIE: r.cookie, ...(r.union_cookies || {}) }, expires: r.expires || {} };
+    const saved = { at: Date.now(), cookies: { BLA_COOKIE: r.cookie, ...(r.union_cookies || {}) }, expires: r.expires || {}, version: r.version || "" };
     localStorage.setItem(COOKIE_CHECK_KEY, JSON.stringify(saved));
     return saved;
 }
