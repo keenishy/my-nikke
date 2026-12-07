@@ -22,7 +22,7 @@
 
 const API = "https://api.blablalink.com/api/";
 const AREA = 83; // 한국 서버
-const VERSION = "2026-12-07.2"; // 허브에서 배포된 코드가 최신인지 확인용
+const VERSION = "2026-12-07.3"; // 허브에서 배포된 코드가 최신인지 확인용
 const COMMON = { game_id: "29080", area_id: "global", source: "pc_web", intl_game_id: "29080", language: "ko", env: "prod" };
 
 const cors = {
@@ -101,6 +101,22 @@ function credsOf(secret) {
     channel: Number(c.channel) || 0, expires: String(c.expires ?? ""),
     fields: [...Object.keys(o), ...Object.keys(ci).map((k) => `channel_info.${k}`)] };
   return out.openid && out.token ? out : null;
+}
+
+// 로그인 값을 넣으려다 알아볼 수 없는 값이 들어간 비밀값 (null이 복사됨, 형식이 다른 JSON, 토큰 없는 cookie 등)
+// → 연결 확인에서 "알아볼 수 없음"과 들어 있는 항목 "이름"만 알려 줌 (값은 절대 안 내보냄). 다른 설정값은 건드리지 않음
+const NOT_LOGIN = new Set(["ACCESS_KEY", "ACCOUNTS"]);
+function unknownLogin(k, v) {
+  if (NOT_LOGIN.has(k) || typeof v !== "string") return null;
+  const t = v.trim();
+  const json = isJsonSecret(t), cookie = !json && t.includes("=") && t.includes(";");
+  const blank = /^(null|undefined|""|'')?$/.test(t);
+  if (k !== "BLA_COOKIE" && !json && !cookie && !blank) return null;
+  const o = json ? unwrap(t) : null;
+  const fields = json ? (o ? Object.keys(o) : ["(JSON이 잘림/깨짐)"])
+    : cookie ? t.split(";").filter((p) => p.includes("=")).map((p) => p.split("=")[0].trim()).filter(Boolean)
+    : [];
+  return { kind: cookie ? "cookie" : "unknown", fields: fields.slice(0, 20) };
 }
 
 // 토큰 만료 시각(초). 밀리초로 적혀 있으면 초로 바꿈
@@ -186,7 +202,14 @@ export default {
       const extra = {}, expires = {}, diag = {};
       for (const [k, v] of Object.entries(env)) {
         const c = credsOf(v);
-        if (!c) continue;
+        if (!c) {
+          const u = unknownLogin(k, v);
+          if (u) {
+            if (k !== "BLA_COOKIE") extra[k] = "만료 또는 잘못됨";
+            diag[k] = { ...u, login: lastLogin.get(v) || null };
+          }
+          continue;
+        }
         if (k !== "BLA_COOKIE") extra[k] = codeOf(await calm(env, "game/proxy/Game/GetSavedRoleInfo", {}, v)) === 0 ? "ok" : "만료 또는 잘못됨";
         const e = expiresOf(c);
         if (e) expires[k] = e;

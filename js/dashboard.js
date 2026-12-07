@@ -174,6 +174,10 @@ async function cookieWarning() {
     const why = (k) => {
         const d = diag[k];
         if (!d) return "";
+        if (d.kind === "unknown") {
+            const f = d.fields?.length ? ` <small>(들어 있는 항목: ${esc(d.fields.slice(0, 8).join(", "))}${d.fields.length > 8 ? " …" : ""})</small>` : " <small>(비어 있거나 null — 블라블라에 로그인하지 않은 창에서 명령을 실행하면 이렇게 돼요)</small>";
+            return `넣은 값을 알아볼 수 없어요${f}. 「갱신 방법 보기」의 새 방법으로 <code>{"openid":…</code>처럼 <b>{</b>로 시작하는 값을 다시 복사해 넣어 주세요.`;
+        }
         if (d.kind === "cookie") return "예전 방식 cookie라서 세션이 끊긴 뒤 다시 로그인하지 못했어요. 「갱신 방법 보기」의 <b>새 방법(로그인 정보 복사)</b>으로 넣으면 앞으로는 끊겨도 자동으로 이어집니다.";
         const m = d.login && d.login.code !== 0 ? esc(d.login.msg || `코드 ${d.login.code}`) : "";
         const when = exp[k] && exp[k] * 1000 <= Date.now() ? "토큰 만료일이 지났어요" : "블라블라가 로그인을 거절했어요 (그 계정으로 로그아웃했거나 토큰이 바뀐 경우)";
